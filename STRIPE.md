@@ -199,20 +199,28 @@ npx supabase secrets set \
 pointing at a developer machine — and sent everyone to an error page after
 paying. Check it matches the domain people actually use.
 
-**5. Redeploy.** Secrets are read at boot, so a function keeps using the old
-key until it is redeployed:
+**5. No redeploy is needed — but clear the sandbox data.** Function secrets
+are project-wide and reach the running functions as soon as they are set.
+Confirmed on 24 November 2026: straight after the swap, with nothing
+redeployed, the webhook accepted a request signed with the new secret and
+rejected one signed with a wrong one.
 
-```bash
-npx supabase functions deploy create-checkout  --project-ref ujqrmjoklinyxbnvyswa
-npx supabase functions deploy billing-portal   --project-ref ujqrmjoklinyxbnvyswa
-npx supabase functions deploy sync-membership  --project-ref ujqrmjoklinyxbnvyswa
-npx supabase functions deploy delete-account   --project-ref ujqrmjoklinyxbnvyswa
-npx supabase functions deploy stripe-webhook --no-verify-jwt --project-ref ujqrmjoklinyxbnvyswa
+What does need doing is clearing the sandbox Stripe ids from `profiles`. A
+live key does not know a sandbox customer, so any account still holding one
+gets "Could not start checkout" (Stripe answers *No such customer*), and any
+sandbox member keeps free access until their sandbox period runs out:
+
+```sql
+update public.profiles
+   set stripe_customer_id = null, stripe_subscription_id = null,
+       subscription_status = null, is_member = false,
+       subscribed_at = null, subscribed_until = null,
+       card_brand = null, card_last4 = null
+ where stripe_customer_id is not null;
 ```
 
-All five read `STRIPE_SECRET_KEY`. Miss one and it keeps talking to test mode
-against live data — `delete-account` in particular would fail to cancel a real
-subscription, leaving someone billed after they deleted their account.
+Done on 24 November 2026: seven of nine profiles held a sandbox customer id,
+four of them as active members. All were test accounts.
 
 **6. Verify with one real card.** There is no test card in live mode; the only
 way to prove it works is a real charge.

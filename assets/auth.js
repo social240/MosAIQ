@@ -217,6 +217,10 @@
     async adminSummary() { return null; },
     async adminSignups() { return null; },
     async adminTrials() { return null; },
+    // Feedback is stored with the member's account, so it needs the live site.
+    async submitFeedback() { throw new Error('Feedback needs the live site.'); },
+    async adminFeedback() { return null; },
+    async feedbackScreenshotUrl() { return null; },
     async profile() {
       const u = proto.read();
       return u ? { first_name: u.first, last_name: u.last, is_member: Boolean(u.member) } : null;
@@ -695,6 +699,69 @@
       const { data, error } = await sb.rpc('admin_get_trials');
       if (error) { console.warn('[RavMizAI] admin_get_trials:', error.message); return null; }
       return data || [];
+    },
+
+    // ----- feedback ----------------------------------------------------------
+    // The member types four things; who they are is filled in by the database
+    // from the session (sql/013_feedback.sql), so none of it is sent from here.
+    //
+    // Throws with a message fit to show the member.
+    async submitFeedback({ category, improve, expected, file, websiteVersion, device, userAgent, page, sessionId }) {
+      const { data: sess } = await sb.auth.getSession();
+      const uid = sess?.session?.user?.id;
+      if (!uid) throw new Error('Your session has expired. Please sign in again.');
+
+      // The screenshot goes up first, into the member's own folder of a
+      // private bucket; only its path is stored with the feedback.
+      let path = null;
+      if (file) {
+        const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' })[file.type];
+        if (!ext) throw new Error('The screenshot must be a PNG, JPG, WebP or GIF image.');
+        if (file.size > 5 * 1024 * 1024) throw new Error('The screenshot is larger than 5 MB. Please attach a smaller one.');
+        const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+        path = uid + '/' + id + '.' + ext;
+        const up = await sb.storage.from('feedback-screenshots').upload(path, file, { contentType: file.type, upsert: false });
+        if (up.error) {
+          console.warn('[RavMizAI] screenshot upload:', up.error.message);
+          throw new Error('The screenshot could not be uploaded. Remove it and send again, or try a smaller image.');
+        }
+      }
+
+      // Through the submit-feedback function rather than straight to the
+      // database: it stores the message as this member and passes a copy to
+      // GoHighLevel. The webhook address lives there, never in the page.
+      const r = await fnPost('submit-feedback', {
+        category,
+        improve,
+        expected: expected || null,
+        screenshot_path: path,
+        website_version: websiteVersion || null,
+        device: device || null,
+        user_agent: userAgent || null,
+        page: page || null,
+        session_id: sessionId || null,
+      });
+      if (!r.body?.ok) {
+        console.warn('[RavMizAI] submit-feedback:', r.status, r.body?.error);
+        // 4xx messages are written for the member (not a member, too many
+        // in an hour, a missing answer). Anything else gets a plain one.
+        const own = r.status >= 400 && r.status < 500 && r.status !== 404 && r.body?.error;
+        throw new Error(own ? r.body.error : 'Your feedback could not be sent. Please try again.');
+      }
+      return r.body.id;
+    },
+
+    async adminFeedback(limit = 100) {
+      const { data, error } = await sb.rpc('admin_get_feedback', { p_limit: limit, p_offset: 0 });
+      if (error) { console.warn('[RavMizAI] admin_get_feedback:', error.message); return null; }
+      return data || [];
+    },
+
+    // A short-lived link to one screenshot. Storage lets only admins read.
+    async feedbackScreenshotUrl(path) {
+      const { data, error } = await sb.storage.from('feedback-screenshots').createSignedUrl(path, 300);
+      if (error) { console.warn('[RavMizAI] screenshot link:', error.message); return null; }
+      return data?.signedUrl || null;
     }
   };
 
@@ -745,6 +812,9 @@
     adminSummary: impl.adminSummary || (async () => null),
     adminSignups: impl.adminSignups || (async () => null),
     adminTrials: impl.adminTrials || (async () => null),
+    submitFeedback: impl.submitFeedback,
+    adminFeedback: impl.adminFeedback || (async () => null),
+    feedbackScreenshotUrl: impl.feedbackScreenshotUrl || (async () => null),
     startCheckout: impl.startCheckout,
     billingPortal: impl.billingPortal,
     requestPasswordReset: impl.requestPasswordReset,

@@ -133,55 +133,69 @@ body:has(.authPage) #cookieBanner .cbActions{min-width:146px}
  body:has(.authPage) #cookieBanner{width:100%;font-size:15px;padding:18px 16px}
 }
 
-/* ---- help & feedback ---------------------------------------------------- */
-/* The button and dialog built by setupHelp() in assets/app.js. Here, not in
-   styles.css, because index.html does not load that sheet; tokens carry
-   fallbacks for the same reason.
+/* ---- feedback ----------------------------------------------------------- */
+/* The Feedback button (in the header of app/home.html and app/call.html) and
+   the dialog built by setupFeedback() in assets/app.js. Tokens carry fallbacks
+   because this sheet is also loaded on its own.
 
-   Layers: under the full-screen menu (1000) and the confirmation modal (999),
-   so neither is ever covered by the button; the dialog itself sits above
-   everything, the cookie banner (1100) included. */
-.helpFab{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));z-index:900;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;min-height:46px;margin:0;padding:0 18px 0 14px;border:1px solid rgba(255,255,255,.6);border-radius:999px;background:var(--navy,#0C2147);color:#FFFFFF;font-family:var(--sans,'Assistant','Segoe UI',Helvetica,sans-serif);font-size:15px;font-weight:700;line-height:1;letter-spacing:0;text-transform:none;white-space:nowrap;cursor:pointer;box-shadow:0 8px 24px rgba(12,33,71,.22);transition:background .18s,transform .12s,opacity .18s;-webkit-tap-highlight-color:transparent}
-.helpFab:hover{background:#163266}
-.helpFab:active{transform:scale(.97)}
-.helpFab svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--gold,#E3B655);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.helpFab:focus-visible,.helpClose:focus-visible,.helpFoot a:focus-visible{outline:3px solid var(--gold-d,#D4A03A);outline-offset:3px}
-/* Out of the way while its own dialog is open. */
-html.helpOpen .helpFab{visibility:hidden}
-html.helpOpen,html.helpOpen body{overflow:hidden}
-
-@media (max-width:700px){
- /* Phones: a round icon button. The label stays for screen readers. */
- .helpFab{right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:48px;height:48px;min-height:0;padding:0;justify-content:center;gap:0}
- .helpFab span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
- /* While someone is typing, the on-screen keyboard leaves little room; the
-    button would sit over the form they are filling in. */
- body:has(input:focus,textarea:focus,select:focus) .helpFab{opacity:0;pointer-events:none}
+   The dialog sits above everything, the cookie banner (1100) included. */
+.appRight{display:flex;align-items:center;gap:10px}
+.feedbackBtn{box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:0 16px 0 12px;border:1px solid var(--line,#CBD6EA);border-radius:999px;background:#FFFFFF;color:var(--navy,#0C2147);font-family:var(--sans,'Assistant','Segoe UI',Helvetica,sans-serif);font-size:15px;font-weight:700;line-height:1;cursor:pointer;transition:background .15s,border-color .15s}
+/* Members only. appInit() puts .isSubscribed on <body> once the membership
+   check comes back, so the button is absent until then and stays absent for
+   an account with no trial or subscription. The database refuses them too
+   (submit_feedback in sql/013_feedback.sql). */
+body.appBody:not(.isSubscribed) .feedbackBtn{display:none}
+.feedbackBtn:hover{background:var(--tint,#F3F6FB);border-color:var(--navy,#0C2147)}
+.feedbackBtn svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--accent,#1668D6);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.feedbackBtn:focus-visible,.helpClose:focus-visible{outline:3px solid var(--gold-d,#D4A03A);outline-offset:3px}
+/* Home page: the button sits on the "Welcome back" row, at the right. A
+   long name wraps under itself rather than pushing the button off. */
+.homeHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.homeHead .greeting{min-width:0}
+.homeHead .feedbackBtn{flex:none}
+@media (max-width:480px){
+ /* Narrow phones: a round icon button. The label stays for screen readers. */
+ .appTop .feedbackBtn{width:44px;padding:0;justify-content:center;gap:0}
+ .appTop .feedbackBtn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
-/* The cookie banner spans the bottom of a narrow screen. It is there for one
-   answer on a first visit; the button waits until it is gone. */
-@media (max-width:900px){html.cbShown .helpFab{display:none}}
-@media print{.helpFab,.helpBackdrop{display:none!important}}
+html.helpOpen,html.helpOpen body{overflow:hidden}
+@media print{.feedbackBtn,.helpBackdrop{display:none!important}}
 
 .helpBackdrop{position:fixed;inset:0;z-index:1200;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(12,33,71,.5);animation:helpFade .16s ease-out}
 .helpBackdrop[hidden]{display:none}
-.helpCard{box-sizing:border-box;display:flex;flex-direction:column;width:100%;max-width:520px;height:720px;max-height:100%;overflow:hidden;background:#FFFFFF;border-radius:var(--r,16px);box-shadow:0 30px 90px rgba(12,33,71,.3);font-family:var(--sans,'Assistant','Segoe UI',Helvetica,sans-serif);color:var(--navy,#0C2147)}
+.helpCard{box-sizing:border-box;display:flex;flex-direction:column;width:100%;max-width:520px;max-height:100%;overflow:hidden;background:#FFFFFF;border-radius:var(--r,16px);box-shadow:0 30px 90px rgba(12,33,71,.3);font-family:var(--sans,'Assistant','Segoe UI',Helvetica,sans-serif);color:var(--navy,#0C2147)}
 .helpHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 12px 14px 22px;border-bottom:1px solid var(--line,#CBD6EA)}
 .helpHead h2{margin:4px 0 0;font-family:var(--serif,'Marcellus',Georgia,serif);font-weight:400;font-size:24px;line-height:1.2;letter-spacing:0;color:var(--navy,#0C2147)}
 .helpHead p{margin:4px 0 0;font-size:14px;line-height:1.45;color:var(--muted,#3D4A66)}
 .helpClose{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--navy,#0C2147);cursor:pointer}
 .helpClose:hover{background:var(--tint,#F3F6FB)}
 .helpClose svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.helpBody{position:relative;flex:1;min-height:0;background:#FFFFFF}
-.helpBody iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.helpLoading{position:absolute;inset:0;display:grid;place-items:center;margin:0;font-size:15px;color:var(--muted,#3D4A66)}
-.helpBackdrop.isLoaded .helpLoading{display:none}
-.helpFoot{margin:0;padding:10px 22px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line,#CBD6EA);font-size:13px;line-height:1.4;text-align:center;color:var(--muted,#3D4A66)}
-.helpFoot a{color:var(--accent,#1668D6)}
+
+.fbForm{display:flex;flex-direction:column;gap:16px;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 22px calc(20px + env(safe-area-inset-bottom))}
+.fbForm[hidden],.fbDone[hidden],.fbError[hidden]{display:none}
+.fbField{display:flex;flex-direction:column;gap:6px}
+.fbField label{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:15px;font-weight:700;color:var(--navy,#0C2147)}
+.fbReq,.fbOpt{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#3D4A66)}
+.fbReq{color:var(--brown,#7A5A10)}
+.fbField select,.fbField textarea{box-sizing:border-box;width:100%;margin:0;padding:11px 12px;border:2px solid var(--soft,#C5D0E6);border-radius:12px;background:#FFFFFF;color:var(--navy,#0C2147);font:inherit;font-size:16px;line-height:1.45}
+.fbField select{min-height:48px}
+.fbField textarea{resize:vertical;min-height:84px}
+.fbField select:focus-visible,.fbField textarea:focus-visible,.fbField input[type=file]:focus-visible{outline:3px solid var(--gold-d,#D4A03A);outline-offset:2px;border-color:var(--navy,#0C2147)}
+.fbField [aria-invalid=true]{border-color:var(--danger,#B42318)}
+.fbField input[type=file]{font:inherit;font-size:14px;color:var(--muted,#3D4A66);max-width:100%}
+.fbField small{font-size:13px;color:var(--muted,#3D4A66)}
+.fbError{margin:0;padding:10px 12px;border-radius:10px;background:#FDECEA;color:var(--danger,#B42318);font-size:14px;line-height:1.45}
+.fbActions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.fbActions .btn{min-height:46px}
+.fbDone{padding:36px 22px calc(32px + env(safe-area-inset-bottom));text-align:center}
+.fbDone h3{margin:0 0 8px;font-family:var(--serif,'Marcellus',Georgia,serif);font-weight:400;font-size:26px;line-height:1.2;outline:none}
+.fbDone p{margin:0 0 22px;font-size:16px;line-height:1.5;color:var(--muted,#3D4A66)}
 @keyframes helpFade{from{opacity:0}to{opacity:1}}
 @media (max-width:620px){
- /* Phones: a sheet from the bottom edge, nearly full height. */
+ /* Phones: a sheet from the bottom edge. */
  .helpBackdrop{padding:0;align-items:flex-end}
- .helpCard{max-width:none;height:92%;border-radius:var(--r,16px) var(--r,16px) 0 0}
+ .helpCard{max-width:none;max-height:94%;border-radius:var(--r,16px) var(--r,16px) 0 0}
+ .fbActions .btn{flex:1}
 }
-@media (prefers-reduced-motion:reduce){.helpBackdrop{animation:none}.helpFab{transition:none}}
+@media (prefers-reduced-motion:reduce){.helpBackdrop{animation:none}.feedbackBtn{transition:none}}

@@ -100,8 +100,28 @@ const banner = '// GENERATED FILE — do not edit.\n' +
                '// The anon key below is public by design and safe in the browser only\n' +
                '// because Row Level Security is enabled on every table.\n\n';
 
+// --- website version ---------------------------------------------------------
+// Sent with member feedback, so a report can be matched to the code that was
+// live when it was written. Netlify sets COMMIT_REF on every build; a local
+// run asks git, and falls back to "dev" outside a checkout.
+function siteVersion() {
+  let ref = (process.env.COMMIT_REF || '').trim();
+  if (!ref) {
+    try {
+      ref = require('child_process')
+        .execSync('git rev-parse HEAD', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] })
+        .toString().trim();
+    } catch (e) { ref = ''; }
+  }
+  const short = /^[0-9a-f]{7,40}$/i.test(ref) ? ref.slice(0, 7) : 'dev';
+  const builtAt = new Date().toISOString();
+  return { version: builtAt.slice(0, 10) + '.' + short, commit: short, builtAt };
+}
+const build = siteVersion();
+
 const body = 'window.RM_SUPABASE = ' +
-  JSON.stringify({ url: url.replace(/\/+$/, ''), anonKey }, null, 2) + ';\n';
+  JSON.stringify({ url: url.replace(/\/+$/, ''), anonKey }, null, 2) + ';\n' +
+  'window.RM_BUILD = ' + JSON.stringify(build, null, 2) + ';\n';
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, banner + body);
@@ -110,3 +130,4 @@ const masked = anonKey.slice(0, 12) + '…' + anonKey.slice(-6);
 console.log('build-config: wrote assets/supabase-config.js');
 console.log('  url      ' + url);
 console.log('  anonKey  ' + masked + '  (role: anon)');
+console.log('  version  ' + build.version);

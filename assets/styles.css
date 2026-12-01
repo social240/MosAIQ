@@ -406,3 +406,18 @@ a.rec:hover span{transform:translateX(3px)}
  .adminStat strong{font-size:28px}
  .adminLinks .btn{width:100%}
 }
+
+/* admin: member feedback */
+.adminFb{padding:18px 0;border-bottom:1px solid var(--line)}
+.adminFb:first-child{padding-top:0}
+.adminFb:last-child{border-bottom:0;padding-bottom:0}
+.adminFb header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.adminFb time{font-size:13px;color:var(--muted)}
+.adminFb h3{margin:12px 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--brown);font-weight:700}
+.adminFb p{margin:0;font-size:15px;line-height:1.55;color:var(--navy);white-space:pre-wrap;overflow-wrap:anywhere}
+.adminFb dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 18px;margin:14px 0 0;padding:12px 14px;border-radius:12px;background:var(--tint)}
+.adminFb dl div{min-width:0}
+.adminFb dt{font-size:12px;color:var(--muted)}
+.adminFb dd{margin:0;font-size:14px;color:var(--navy);overflow-wrap:anywhere}
+.adminShot{margin-top:10px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:#FFFFFF;color:var(--accent);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.adminShot:hover{background:var(--tint)}

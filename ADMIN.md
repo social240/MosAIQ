@@ -163,3 +163,51 @@ select proname from pg_proc
 ```
 
 Four rows expected. Fewer means `sql/011_admin.sql` has not been applied.
+
+---
+
+## Member feedback
+
+Added 1 December 2026. Needs `sql/013_feedback.sql` to be run once.
+
+The **Feedback** button is at the top right of the member home page and the
+call page. The member fills in four things: category, what should be
+improved, what they expected instead (optional) and a screenshot (optional).
+
+Everything else is added automatically and shown in the **Member feedback**
+section of this dashboard:
+
+| Field | Where it comes from |
+|---|---|
+| Email, name | the member's account, read by the database |
+| Phone | the member's account. Empty for everyone today: the site never asks for a phone number |
+| Subscription status | the member's profile at the moment they sent it |
+| Timestamp | the database clock |
+| Website version | the build that was live, as date and commit (for example `2026-12-01.89e3194`) |
+| Device / browser | the member's browser |
+| Session | our own call or chat session row. Delphi does not give the page its internal conversation id |
+
+Screenshots are stored in a private bucket. **View screenshot** makes a link
+that works for five minutes, for admins only.
+
+A member can send at most ten messages an hour.
+
+### Members only, and a copy to GoHighLevel
+
+The Feedback button shows only to members (trial or paid); the database
+refuses anyone else as well.
+
+Each message is saved here and a copy is posted to a GoHighLevel inbound
+webhook by the `submit-feedback` Edge Function. The webhook address is the
+Supabase secret `GHL_FEEDBACK_WEBHOOK`. It is not in the site or the repo,
+because anyone who has it can post into the workflow.
+
+Keys sent, all plain text: `email`, `name`, `first_name`, `last_name`,
+`phone`, `subscription_status`, `is_member`, `timestamp`, `website_version`,
+`device_browser`, `user_agent`, `page`, `delphi_session_id`,
+`delphi_session_kind`, `category`, `what_should_be_improved`,
+`what_would_you_expect_instead`, `screenshot_url` (works for 30 days),
+`feedback_id`, `source`.
+
+If GoHighLevel is down the member's feedback is still saved. The dashboard
+shows **Sent to GoHighLevel: Not yet** with the reason.

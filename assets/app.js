@@ -675,6 +675,8 @@ async function setupDelphiEmbed(){
  if(r?.status===403&&b.error==='membership_required'){location.href='subscribe.html';return}
  if(r?.status===429){note(limitText);return}
  if(!b.ok||!b.channel){note(b.error||'The conversation could not be loaded. Please refresh the page.');return}
+ // Feedback sent from this page is tied to this session (setupFeedback).
+ window.RM_EMBED_SESSION=b.session_id||null;
 
  const s=document.createElement('script');
  s.src='https://www.delphi.ai/embed.js'; s.async=true;
@@ -1424,6 +1426,43 @@ async function setupAdmin(){
   });
  });
  renderSignups('');
+
+ // ---- feedback ----
+ // One card per message rather than a table: the text is long, and what was
+ // captured automatically reads better as a list beside it.
+ const fbBox=$('#adminFeedback');
+ if(fbBox){
+  const rows=await RMAuth.adminFeedback(100);
+  if(rows===null){
+   fbBox.innerHTML='<p class="appSub">Feedback unavailable right now. Please refresh.</p>';
+  }else if(!rows.length){
+   fbBox.innerHTML='<p class="appSub">No feedback yet.</p>';
+  }else{
+   const when=v=>{const d=new Date(v);return isNaN(d)?'—':d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})};
+   const line=(k,v)=>`<div><dt>${adminEsc(k)}</dt><dd>${adminEsc(v||'—')}</dd></div>`;
+   fbBox.innerHTML=rows.map(r=>
+    '<article class="adminFb">'
+    +`<header><span class="adminBadge is-info">${adminEsc(r.category)}</span><time>${adminEsc(when(r.created_at))}</time></header>`
+    +`<h3>What should be improved?</h3><p>${adminEsc(r.improve)}</p>`
+    +(r.expected?`<h3>What they expected instead</h3><p>${adminEsc(r.expected)}</p>`:'')
+    +(r.screenshot_path?`<p><button type="button" class="adminShot" data-shot="${adminEsc(r.screenshot_path)}">View screenshot</button></p>`:'')
+    +'<dl>'
+    +line('Email',r.email)+line('Name',r.name)+line('Phone',r.phone)
+    +line('Subscription',(r.subscription_status||'none')+(r.is_member?' (member)':' (not a member)'))
+    +line('Website version',r.website_version)+line('Device',r.device)+line('Page',r.page)
+    +line('Session',r.delphi_session_id?(r.delphi_session_kind||'session')+' '+r.delphi_session_id:'')
+    +line('Sent to GoHighLevel',r.forwarded_at?'Yes':('Not yet'+(r.forward_error?' — '+r.forward_error:'')))
+    +'</dl></article>'
+   ).join('');
+   // Screenshots are private; a link that lasts five minutes is made on request.
+   $$('.adminShot',fbBox).forEach(b=>b.addEventListener('click',async()=>{
+    b.disabled=true; const label=b.textContent; b.textContent='Opening…';
+    const url=await RMAuth.feedbackScreenshotUrl(b.dataset.shot);
+    b.disabled=false; b.textContent=url?label:'Screenshot unavailable';
+    if(url)window.open(url,'_blank','noopener');
+   }));
+  }
+ }
 }
 
 // Cells are pre-escaped by the caller, which also lets a cell carry a badge.
@@ -1436,103 +1475,222 @@ function adminTable(headers,rows){
 }
 
 /* ---------------------------------------------------------------------------
-   Help & feedback
+   Feedback
    ---------------------------------------------------------------------------
-   A small button fixed to the bottom right of every page; pressing it opens
-   the help / feedback form (hosted by GoHighLevel) in a dialog. Built here so
-   every page gets it without repeating markup.
+   A Feedback button at the top right of the member home page and the call
+   page (the button is in those two pages' markup). It opens our own form in a
+   dialog. This replaced a form hosted by GoHighLevel that sat in a frame on
+   every page and asked the member to type their own name and email.
 
-   Deliberately not GHL's own embed script: that would be a third-party script
-   on every page (the Content-Security-Policy allows none) and it opens the
-   popup by itself. Only the form's iframe is used, and it is not requested
-   until the visitor presses the button, so nothing is sent to the form host
-   for someone who never opens it. netlify.toml lists the host under frame-src.
+   The member fills in four things: a category, what should be improved, what
+   they expected instead (optional) and a screenshot (optional).
 
-   Styles are in assets/site-common.css, the one sheet every page loads.
+   The rest is added for them. Email, name, phone, subscription status, the
+   time and the call or chat session are read by the database from the signed-in
+   session (sql/013_feedback.sql), so they are not sent from here and cannot be
+   mistyped. This page adds only what only it knows: the website version, the
+   device and browser, and the page.
+
+   Styles are in assets/site-common.css.
    --------------------------------------------------------------------------- */
 
-const HELP_FORM_URL='https://api.leadconnectorhq.com/widget/form/64qZIlCY0lXYbMdvLhDu';
+const FEEDBACK_CATEGORIES=[
+ 'Torah accuracy',
+ "Rabbi's teachings",
+ 'Missing knowledge',
+ 'Source accuracy',
+ 'Voice and pronunciation',
+ 'AI conversation',
+ 'Technical issue',
+ 'Website experience',
+ 'Subscription and billing',
+ 'Feature request',
+ 'General improvement',
+];
+const FEEDBACK_MAX_FILE=5*1024*1024;
+const FEEDBACK_FILE_TYPES=['image/png','image/jpeg','image/webp','image/gif'];
 
-function setupHelp(){
- if($('#helpFab'))return;
- const fab=document.createElement('button');
- fab.type='button'; fab.id='helpFab'; fab.className='helpFab';
- fab.setAttribute('aria-haspopup','dialog');
- // The label stays in the markup on phones (visually hidden there), so the
- // round icon button still has a name for screen readers.
- fab.innerHTML=
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.7-5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.1-2.4 3.6"/><path d="M12 16.6h.01"/></svg>'+
-  '<span>Help &amp; feedback</span>';
- document.body.appendChild(fab);
+// "Chrome 131 on Windows, desktop, 1280x900". Read from the user-agent
+// string; the full string is sent as well, for anything this misses.
+function feedbackDevice(){
+ const ua=navigator.userAgent||'';
+ const pick=(re)=>{const m=ua.match(re);return m?m[1]:''};
+ let browser='Unknown browser';
+ if(/Edg(?:A|iOS)?\//.test(ua))browser='Edge '+pick(/Edg(?:A|iOS)?\/(\d+)/);
+ else if(/OPR\//.test(ua))browser='Opera '+pick(/OPR\/(\d+)/);
+ else if(/SamsungBrowser\//.test(ua))browser='Samsung Internet '+pick(/SamsungBrowser\/(\d+)/);
+ else if(/Firefox\/|FxiOS\//.test(ua))browser='Firefox '+pick(/(?:Firefox|FxiOS)\/(\d+)/);
+ else if(/Chrome\/|CriOS\//.test(ua))browser='Chrome '+pick(/(?:Chrome|CriOS)\/(\d+)/);
+ else if(/Safari\//.test(ua)&&/Version\//.test(ua))browser='Safari '+pick(/Version\/(\d+)/);
+ let os='Unknown system';
+ if(/iPhone|iPod/.test(ua))os='iPhone (iOS '+pick(/OS (\d+)[_\d]* like Mac/)+')';
+ else if(/iPad/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1))os='iPad';
+ else if(/Android/.test(ua))os='Android '+pick(/Android (\d+)/);
+ else if(/Windows/.test(ua))os='Windows';
+ else if(/Mac OS X/.test(ua))os='macOS';
+ else if(/CrOS/.test(ua))os='ChromeOS';
+ else if(/Linux/.test(ua))os='Linux';
+ const kind=/iPad/.test(os)||(/Android/.test(ua)&&!/Mobile/.test(ua))?'tablet'
+  :/Mobi|iPhone|iPod|Android/.test(ua)?'phone':'desktop';
+ const size=(window.innerWidth||0)+'x'+(window.innerHeight||0);
+ return `${browser.trim()} on ${os.replace(/ \(iOS \)$/,'')}, ${kind}, ${size}`;
+}
 
- let dlg=null, prev=null;
+function setupFeedback(){
+ const btn=$('#feedbackBtn'); if(!btn||btn.dataset.ready)return;
+ btn.dataset.ready='1';
+ btn.setAttribute('aria-haspopup','dialog');
+ btn.setAttribute('aria-expanded','false');
+
+ let dlg=null, prev=null, sending=false;
+ const q=s=>dlg.querySelector(s);
+
  const onKey=e=>{
   if(e.key==='Escape'){e.preventDefault();close();return}
   if(e.key!=='Tab')return;
-  // Keep Tab inside the dialog. The form itself is another site's page, so
-  // focus passes through it between our own first and last controls.
-  const f=$$('button,a[href],iframe',dlg); if(!f.length)return;
+  // Keep Tab inside the dialog.
+  const f=$$('button,select,textarea,input,a[href]',dlg).filter(el=>!el.disabled&&el.offsetParent!==null);
+  if(!f.length)return;
   const first=f[0], last=f[f.length-1];
   if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
   else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
  };
+
+ const showError=(msg,field)=>{
+  const e=q('.fbError'); e.textContent=msg; e.hidden=!msg;
+  $$('[aria-invalid]',dlg).forEach(el=>el.removeAttribute('aria-invalid'));
+  if(msg&&field){field.setAttribute('aria-invalid','true');field.focus();}
+ };
+
  const build=()=>{
   dlg=document.createElement('div');
-  dlg.className='helpBackdrop'; dlg.id='helpDialog'; dlg.hidden=true;
+  dlg.className='helpBackdrop'; dlg.id='feedbackDialog'; dlg.hidden=true;
   dlg.setAttribute('role','dialog');
   dlg.setAttribute('aria-modal','true');
-  dlg.setAttribute('aria-labelledby','helpTitle');
+  dlg.setAttribute('aria-labelledby','fbTitle');
   dlg.innerHTML=
-   '<div class="helpCard">'+
+   '<div class="helpCard fbCard">'+
     '<div class="helpHead">'+
-     '<div><h2 id="helpTitle">Help &amp; feedback</h2><p>Have a question, a problem or an idea? Send it to us here.</p></div>'+
+     '<div><h2 id="fbTitle">Send feedback</h2><p>Tell us what to improve. Your account details are added for you.</p></div>'+
      '<button type="button" class="helpClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'+
     '</div>'+
-    '<div class="helpBody"><p class="helpLoading">Loading the form…</p></div>'+
-    '<p class="helpFoot">Form not showing? <a target="_blank" rel="noopener">Open it in a new tab</a>.</p>'+
+    '<form class="fbForm" novalidate>'+
+     '<div class="fbField">'+
+      '<label for="fbCategory">Category <span class="fbReq">Required</span></label>'+
+      '<select id="fbCategory" name="category" required><option value="">Choose a category</option></select>'+
+     '</div>'+
+     '<div class="fbField">'+
+      '<label for="fbImprove">What should be improved? <span class="fbReq">Required</span></label>'+
+      '<textarea id="fbImprove" name="improve" rows="4" maxlength="4000" required></textarea>'+
+     '</div>'+
+     '<div class="fbField">'+
+      '<label for="fbExpected">What would you expect instead? <span class="fbOpt">Optional</span></label>'+
+      '<textarea id="fbExpected" name="expected" rows="3" maxlength="4000"></textarea>'+
+     '</div>'+
+     '<div class="fbField">'+
+      '<label for="fbShot">Attach screenshot <span class="fbOpt">Optional</span></label>'+
+      '<input id="fbShot" name="screenshot" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="fbShotHint">'+
+      '<small id="fbShotHint">PNG, JPG, WebP or GIF, up to 5 MB.</small>'+
+     '</div>'+
+     '<p class="fbError" role="alert" hidden></p>'+
+     '<div class="fbActions">'+
+      '<button type="button" class="btn btn-outline fbCancel">Cancel</button>'+
+      '<button type="submit" class="btn btn-primary fbSend">Send feedback</button>'+
+     '</div>'+
+    '</form>'+
+    '<div class="fbDone" hidden>'+
+     '<h3 tabindex="-1">Thank you</h3>'+
+     '<p>Your feedback was sent. Thank you for helping improve RavMizAI.</p>'+
+     '<button type="button" class="btn btn-primary fbDoneClose">Close</button>'+
+    '</div>'+
    '</div>';
-  dlg.querySelector('.helpFoot a').href=HELP_FORM_URL;
-  // The form is requested only now, on the first open.
-  const frame=document.createElement('iframe');
-  frame.title='Help and feedback form';
-  frame.addEventListener('load',()=>dlg.classList.add('isLoaded'));
-  frame.src=HELP_FORM_URL;
-  dlg.querySelector('.helpBody').appendChild(frame);
-  dlg.querySelector('.helpClose').addEventListener('click',()=>close());
+
+  // Options are added as text, so a category can hold an apostrophe safely.
+  const sel=q('#fbCategory');
+  FEEDBACK_CATEGORIES.forEach(c=>{
+   const o=document.createElement('option'); o.value=c; o.textContent=c; sel.appendChild(o);
+  });
+
+  q('.helpClose').addEventListener('click',()=>close());
+  q('.fbCancel').addEventListener('click',()=>close());
+  q('.fbDoneClose').addEventListener('click',()=>close());
   dlg.addEventListener('click',e=>{ if(e.target===dlg)close(); });   // click outside
+
+  // Say so when the file is picked, not after the rest has been written.
+  q('#fbShot').addEventListener('change',()=>{
+   const f=q('#fbShot').files[0];
+   if(!f){showError('');return}
+   if(!FEEDBACK_FILE_TYPES.includes(f.type)){q('#fbShot').value='';showError('The screenshot must be a PNG, JPG, WebP or GIF image.',q('#fbShot'));return}
+   if(f.size>FEEDBACK_MAX_FILE){q('#fbShot').value='';showError('That image is larger than 5 MB. Please attach a smaller one.',q('#fbShot'));return}
+   showError('');
+  });
+
+  q('.fbForm').addEventListener('submit',async e=>{
+   e.preventDefault();
+   if(sending)return;
+   const category=q('#fbCategory').value;
+   const improve=q('#fbImprove').value.trim();
+   const expected=q('#fbExpected').value.trim();
+   const file=q('#fbShot').files[0]||null;
+   if(!category){showError('Please choose a category.',q('#fbCategory'));return}
+   if(!improve){showError('Please tell us what should be improved.',q('#fbImprove'));return}
+   showError('');
+
+   const send=q('.fbSend');
+   sending=true; send.disabled=true; send.textContent='Sending…';
+   try{
+    await RMAuth.submitFeedback({
+     category, improve, expected, file,
+     websiteVersion:(window.RM_BUILD&&window.RM_BUILD.version)||'unknown',
+     device:feedbackDevice(),
+     userAgent:navigator.userAgent||'',
+     page:location.pathname,
+     sessionId:window.RM_EMBED_SESSION||null,
+    });
+    q('.fbForm').reset();
+    q('.fbForm').hidden=true;
+    q('.fbDone').hidden=false;
+    q('.fbDone h3').focus();
+   }catch(err){
+    // What they wrote stays in the form, so nothing has to be typed again.
+    showError((err&&err.message)||'Your feedback could not be sent. Please try again.');
+   }finally{
+    sending=false; send.disabled=false; send.textContent='Send feedback';
+   }
+  });
+
   document.body.appendChild(dlg);
  };
+
  const open=()=>{
   if(!dlg)build();
   if(!dlg.hidden)return;
+  // A fresh form after a sent one; a half-written one is kept as it was.
+  if(!q('.fbDone').hidden){q('.fbDone').hidden=true;q('.fbForm').hidden=false;}
   prev=document.activeElement;
   dlg.hidden=false;
   document.documentElement.classList.add('helpOpen');
-  fab.setAttribute('aria-expanded','true');
+  btn.setAttribute('aria-expanded','true');
   document.addEventListener('keydown',onKey,true);
-  dlg.querySelector('.helpClose').focus();
+  q('#fbCategory').focus();
  };
  // Closing hides the dialog rather than removing it, so a half-written message
- // is still there if the visitor closed it by accident.
+ // is still there if the member closed it by accident.
  const close=()=>{
   if(!dlg||dlg.hidden)return;
   dlg.hidden=true;
   document.documentElement.classList.remove('helpOpen');
-  fab.setAttribute('aria-expanded','false');
+  btn.setAttribute('aria-expanded','false');
   document.removeEventListener('keydown',onKey,true);
-  try{(prev&&prev.focus?prev:fab).focus()}catch(e){}
+  try{(prev&&prev.focus?prev:btn).focus()}catch(e){}
  };
- fab.setAttribute('aria-expanded','false');
- fab.addEventListener('click',open);
- // Any link or button marked data-help opens the same dialog.
- $$('[data-help]').forEach(el=>el.addEventListener('click',e=>{e.preventDefault();open();}));
+ btn.addEventListener('click',open);
  window.addEventListener('pageshow',e=>{ if(e.persisted)close(); });
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
  navInit();setupPrefs();setupDeleteAccount();setupPasswordToggles();
  setupCookieBanner();
- setupHelp();
  setupAgreeGate();
  // The auth-aware pages need assets/auth.js. Fail loudly rather than silently
  // leaving a form that looks live but does nothing.
@@ -1544,5 +1702,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   return;
  }
  setupAdmin();
+ setupFeedback();
  setupForgot();setupReset();setupLogin();setupGoogle();setupSignup('#signupForm');setupVerify();setupTrialHandoff();setupTrial();setupPayment();appInit();publicNavInit();
 });
