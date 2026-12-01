@@ -1435,9 +1435,104 @@ function adminTable(headers,rows){
   +'</tbody></table></div>';
 }
 
+/* ---------------------------------------------------------------------------
+   Help & feedback
+   ---------------------------------------------------------------------------
+   A small button fixed to the bottom right of every page; pressing it opens
+   the help / feedback form (hosted by GoHighLevel) in a dialog. Built here so
+   every page gets it without repeating markup.
+
+   Deliberately not GHL's own embed script: that would be a third-party script
+   on every page (the Content-Security-Policy allows none) and it opens the
+   popup by itself. Only the form's iframe is used, and it is not requested
+   until the visitor presses the button, so nothing is sent to the form host
+   for someone who never opens it. netlify.toml lists the host under frame-src.
+
+   Styles are in assets/site-common.css, the one sheet every page loads.
+   --------------------------------------------------------------------------- */
+
+const HELP_FORM_URL='https://api.leadconnectorhq.com/widget/form/64qZIlCY0lXYbMdvLhDu';
+
+function setupHelp(){
+ if($('#helpFab'))return;
+ const fab=document.createElement('button');
+ fab.type='button'; fab.id='helpFab'; fab.className='helpFab';
+ fab.setAttribute('aria-haspopup','dialog');
+ // The label stays in the markup on phones (visually hidden there), so the
+ // round icon button still has a name for screen readers.
+ fab.innerHTML=
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.7-5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.1-2.4 3.6"/><path d="M12 16.6h.01"/></svg>'+
+  '<span>Help &amp; feedback</span>';
+ document.body.appendChild(fab);
+
+ let dlg=null, prev=null;
+ const onKey=e=>{
+  if(e.key==='Escape'){e.preventDefault();close();return}
+  if(e.key!=='Tab')return;
+  // Keep Tab inside the dialog. The form itself is another site's page, so
+  // focus passes through it between our own first and last controls.
+  const f=$$('button,a[href],iframe',dlg); if(!f.length)return;
+  const first=f[0], last=f[f.length-1];
+  if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+  else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+ };
+ const build=()=>{
+  dlg=document.createElement('div');
+  dlg.className='helpBackdrop'; dlg.id='helpDialog'; dlg.hidden=true;
+  dlg.setAttribute('role','dialog');
+  dlg.setAttribute('aria-modal','true');
+  dlg.setAttribute('aria-labelledby','helpTitle');
+  dlg.innerHTML=
+   '<div class="helpCard">'+
+    '<div class="helpHead">'+
+     '<div><h2 id="helpTitle">Help &amp; feedback</h2><p>Have a question, a problem or an idea? Send it to us here.</p></div>'+
+     '<button type="button" class="helpClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'+
+    '</div>'+
+    '<div class="helpBody"><p class="helpLoading">Loading the form…</p></div>'+
+    '<p class="helpFoot">Form not showing? <a target="_blank" rel="noopener">Open it in a new tab</a>.</p>'+
+   '</div>';
+  dlg.querySelector('.helpFoot a').href=HELP_FORM_URL;
+  // The form is requested only now, on the first open.
+  const frame=document.createElement('iframe');
+  frame.title='Help and feedback form';
+  frame.addEventListener('load',()=>dlg.classList.add('isLoaded'));
+  frame.src=HELP_FORM_URL;
+  dlg.querySelector('.helpBody').appendChild(frame);
+  dlg.querySelector('.helpClose').addEventListener('click',()=>close());
+  dlg.addEventListener('click',e=>{ if(e.target===dlg)close(); });   // click outside
+  document.body.appendChild(dlg);
+ };
+ const open=()=>{
+  if(!dlg)build();
+  if(!dlg.hidden)return;
+  prev=document.activeElement;
+  dlg.hidden=false;
+  document.documentElement.classList.add('helpOpen');
+  fab.setAttribute('aria-expanded','true');
+  document.addEventListener('keydown',onKey,true);
+  dlg.querySelector('.helpClose').focus();
+ };
+ // Closing hides the dialog rather than removing it, so a half-written message
+ // is still there if the visitor closed it by accident.
+ const close=()=>{
+  if(!dlg||dlg.hidden)return;
+  dlg.hidden=true;
+  document.documentElement.classList.remove('helpOpen');
+  fab.setAttribute('aria-expanded','false');
+  document.removeEventListener('keydown',onKey,true);
+  try{(prev&&prev.focus?prev:fab).focus()}catch(e){}
+ };
+ fab.setAttribute('aria-expanded','false');
+ fab.addEventListener('click',open);
+ // Any link or button marked data-help opens the same dialog.
+ $$('[data-help]').forEach(el=>el.addEventListener('click',e=>{e.preventDefault();open();}));
+ window.addEventListener('pageshow',e=>{ if(e.persisted)close(); });
+}
+
 document.addEventListener('DOMContentLoaded',()=>{
  navInit();setupPrefs();setupDeleteAccount();setupPasswordToggles();
  setupCookieBanner();
+ setupHelp();
  setupAgreeGate();
  // The auth-aware pages need assets/auth.js. Fail loudly rather than silently
  // leaving a form that looks live but does nothing.
