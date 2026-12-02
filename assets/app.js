@@ -1138,13 +1138,56 @@ function cookieConsentWrite(v){
 // check window.ravmizConsent do not see undefined.
 window.ravmizConsent=cookieConsentRead()||'none';
 
-// Analytics hook. Nothing is wired yet — when a provider is added, load it
-// here and nowhere else, so consent genuinely gates it.
+// Whether the visitor allowed analytics, kept apart from the overall answer:
+// 'all' is also stored when only personalisation was left on, and that must
+// not start the Google tag.
+const COOKIE_ANALYTICS_KEY='rm_cookie_analytics';
+function cookieAnalyticsRead(){
+ try{return localStorage.getItem(COOKIE_ANALYTICS_KEY);}catch(e){return null;}
+}
+function cookieAnalyticsWrite(on){
+ try{localStorage.setItem(COOKIE_ANALYTICS_KEY,on?'1':'0');}catch(e){}
+}
+
+// The Google tag. Loaded here and nowhere else, and only after the visitor
+// allowed analytics, so the cookie banner's promise holds. The tag ID comes
+// from the GOOGLE_TAG_ID setting (build-config.js); with none set this does
+// nothing. Google's own paste-in snippet is not used: it is an inline script,
+// which the Content-Security-Policy refuses on every page.
+function cookieAnalyticsId(){
+ const id=(window.RM_ANALYTICS&&window.RM_ANALYTICS.googleTagId)||'';
+ return /^(G|GT|AW)-[A-Z0-9]+$/.test(id)?id:'';
+}
+// The address reported to Google, without anything private in it. After
+// checkout the home page carries ?session_id=<Stripe session>, and a reset
+// link carries a token; only campaign parameters are kept.
+function cookieAnalyticsUrl(){
+ const keep=new URLSearchParams();
+ new URLSearchParams(location.search).forEach((v,k)=>{
+  if(/^utm_[a-z]+$/.test(k)||k==='gclid'||k==='gbraid'||k==='wbraid')keep.set(k,v);
+ });
+ const q=keep.toString();
+ return location.origin+location.pathname+(q?'?'+q:'');
+}
 function cookieFireAnalytics(){
- // Example, once a provider exists:
- //   const s=document.createElement('script');
- //   s.src='https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXX';
- //   s.async=true; document.head.appendChild(s);
+ const id=cookieAnalyticsId();
+ if(!id)return;
+ window['ga-disable-'+id]=false;
+ if(window.__rmGtagLoaded)return;
+ window.__rmGtagLoaded=true;
+ window.dataLayer=window.dataLayer||[];
+ window.gtag=function(){window.dataLayer.push(arguments);};
+ window.gtag('js',new Date());
+ window.gtag('config',id,{page_location:cookieAnalyticsUrl()});
+ const s=document.createElement('script');
+ s.async=true;
+ s.src='https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(id);
+ document.head.appendChild(s);
+}
+// The visitor changed their mind: stop sending from this page onwards.
+function cookieStopAnalytics(){
+ const id=cookieAnalyticsId();
+ if(id)window['ga-disable-'+id]=true;
 }
 
 function cookieBannerHtml(){
@@ -1200,7 +1243,8 @@ function cookieBannerShow(){
  };
  const settle=(level,analyticsOn)=>{
   cookieConsentWrite(level);
-  if(analyticsOn)cookieFireAnalytics();
+  cookieAnalyticsWrite(analyticsOn);
+  if(analyticsOn)cookieFireAnalytics();else cookieStopAnalytics();
   dismiss();
  };
 
@@ -1220,8 +1264,9 @@ function cookieBannerShow(){
 
 // Footer / policy-page link so a visitor can change their mind later.
 window.openCookiePrefs=function(){
- try{localStorage.removeItem(COOKIE_KEY);}catch(e){}
+ try{localStorage.removeItem(COOKIE_KEY);localStorage.removeItem(COOKIE_ANALYTICS_KEY);}catch(e){}
  window.ravmizConsent='none';
+ cookieStopAnalytics();
  const existing=$('#cookieBanner');
  if(existing)existing.remove();
  cookieBannerShow();
@@ -1238,7 +1283,12 @@ function setupCookieBanner(){
  $$('#cookiePrefsLink,[data-cookie-prefs]').forEach(a=>{
   a.addEventListener('click',e=>{e.preventDefault();window.openCookiePrefs();});
  });
- if(!cookieConsentRead())cookieBannerShow();
+ const answer=cookieConsentRead(), analytics=cookieAnalyticsRead();
+ // An answer from before the tag existed says 'all' without saying whether
+ // analytics was part of it. Ask once more rather than guess.
+ const unclear=answer==='all'&&analytics===null&&!!cookieAnalyticsId();
+ if(!answer||unclear){cookieBannerShow();return}
+ if(analytics==='1')cookieFireAnalytics();
 }
 
 // The Terms checkbox was validated only on submit, so the visitor filled the
