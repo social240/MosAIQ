@@ -8,11 +8,9 @@
 #   SUPABASE_URL       https://ujqrmjoklinyxbnvyswa.supabase.co
 #   SUPABASE_ANON_KEY  the "anon public" key (never service_role)
 #
-# Optional:
-#   GOOGLE_TAG_ID      the Google tag ID (G-..., GT-... or AW-...). When set, the
-#                      tag loads after a visitor accepts analytics cookies
-#                      (cookieFireAnalytics in assets/app.js). The policy below
-#                      allows Google Analytics hosts for it.
+# The Google tag (GTM-NZ32BZJ4, Analytics property G-38JTHH4TX4) is in every
+# page's <head>, set up by assets/gtag-init.js with Consent Mode: no cookies
+# until a visitor accepts analytics. The policy below allows its hosts.
 #
 # Do NOT add SUPABASE_DB_PASSWORD or SUPABASE_ACCESS_TOKEN — the site does not
 # use them and they must not reach a build that produces browser files.

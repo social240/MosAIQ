@@ -119,23 +119,9 @@ function siteVersion() {
 }
 const build = siteVersion();
 
-// --- Google tag ---------------------------------------------------------------
-// Optional. GOOGLE_TAG_ID is the ID from the Google tag setup screen
-// (G-..., GT-... or AW-...). Without it the site loads no analytics at all.
-// The ID is public: it is in every page that carries the tag.
-const tagId = (process.env.GOOGLE_TAG_ID || file.GOOGLE_TAG_ID || '').trim().toUpperCase();
-if (tagId && !/^(G|GT|AW)-[A-Z0-9]+$/.test(tagId)) {
-  console.error('\nbuild-config: GOOGLE_TAG_ID "' + tagId + '" is not a Google tag ID.\n' +
-                '  Expected G-XXXXXXXXXX, GT-XXXXXXX or AW-XXXXXXXXX.\n' +
-                '  A Tag Manager container (GTM-...) is not supported: it injects scripts\n' +
-                '  the Content-Security-Policy would block.\n');
-  process.exit(1);
-}
-
 const body = 'window.RM_SUPABASE = ' +
   JSON.stringify({ url: url.replace(/\/+$/, ''), anonKey }, null, 2) + ';\n' +
-  'window.RM_BUILD = ' + JSON.stringify(build, null, 2) + ';\n' +
-  'window.RM_ANALYTICS = ' + JSON.stringify({ googleTagId: tagId }, null, 2) + ';\n';
+  'window.RM_BUILD = ' + JSON.stringify(build, null, 2) + ';\n';
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, banner + body);
@@ -145,4 +131,3 @@ console.log('build-config: wrote assets/supabase-config.js');
 console.log('  url      ' + url);
 console.log('  anonKey  ' + masked + '  (role: anon)');
 console.log('  version  ' + build.version);
-console.log('  google   ' + (tagId || '(no GOOGLE_TAG_ID set: analytics is off)'));
