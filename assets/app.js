@@ -317,26 +317,56 @@ function setupGoogle(){
   });
   // Back from Google through the back/forward cache: no longer busy.
   window.addEventListener('pageshow',e=>{ if(e.persisted)reset(); });
-  upgradeGoogleButton(btn);
+
+  // Where Google's own button is coming (the live site), this one is held
+  // until it arrives. It used to be live from the first moment, and Google's
+  // took one to three seconds to replace it, longer on a phone; a tap in that
+  // gap went the redirect route, where Google's screen says "Sign in to
+  // <project>.supabase.co". Members reported exactly that. Now the redirect
+  // route is offered only if Google's button cannot be drawn at all.
+  if(!RMAuth.googleClientId){ upgradeGoogleButton(btn); return; }
+  let settled=false;
+  const release=()=>{ if(settled)return; settled=true; reset(); };
+  btn.disabled=true; btn.setAttribute('aria-busy','true'); if(label)label.textContent='Loading Google sign-in…';
+  upgradeGoogleButton(btn).then(drawn=>{ if(drawn)settled=true; else release(); },release);
+  // Never leave someone with no way in: if Google's script is slow or blocked
+  // (ad blockers, some in-app browsers), hand the redirect button back.
+  setTimeout(release,6000);
  });
 }
 
 // Where Google allows it (RMAuth.googleClientId), swap in Google's own button.
 // The redirect flow above goes through the Supabase project, so Google's screen
 // said "Sign in to <project>.supabase.co"; with Google's button the page gets
-// the ID token directly and the screen names this site. The redirect button
-// stays until Google's is drawn, and remains if Google's script cannot load or
-// Google sign-in is switched off.
+// the ID token directly and the screen names this site. The redirect button is
+// held (setupGoogle) until Google's is drawn, and is handed back only if
+// Google's script cannot load or Google sign-in is switched off.
+// Resolves true once Google's button is in the page, false if it will not be.
 async function upgradeGoogleButton(btn){
- const clientId=RMAuth.googleClientId; if(!clientId)return;
+ const clientId=RMAuth.googleClientId; if(!clientId)return false;
  const intent=btn.dataset.google;
  let nonce;
  try{
-  if(!(await RMAuth.providerEnabled('google')))return;
-  nonce=await RMAuth.googleNonce();
-  await loadScript('https://accounts.google.com/gsi/client',8000);
- }catch(e){ return; }
- const gid=window.google&&google.accounts&&google.accounts.id; if(!gid)return;
+  // All three at once rather than one after another: the wait for Google's
+  // button is the time the visitor spends looking at a held one.
+  //
+  // The provider check is not allowed to hold the button up. It asks Supabase
+  // whether Google sign-in is switched on, and that call is sometimes slow or
+  // never answers; Google's button used to wait for it and so sometimes never
+  // appeared. Only a clear "no" within a second and a half cancels the button.
+  const enabledSoon=Promise.race([
+   RMAuth.providerEnabled('google'),
+   new Promise(resolve=>setTimeout(()=>resolve(true),1500)),
+  ]);
+  const [enabled,n]=await Promise.all([
+   enabledSoon,
+   RMAuth.googleNonce(),
+   loadScript('https://accounts.google.com/gsi/client',8000),
+  ]);
+  if(!enabled)return false;
+  nonce=n;
+ }catch(e){ return false; }
+ const gid=window.google&&google.accounts&&google.accounts.id; if(!gid)return false;
  const slot=document.createElement('div'); slot.className='gsiSlot';
  gid.initialize({
   client_id:clientId, nonce:nonce.hashed, ux_mode:'popup', auto_select:false,
@@ -364,6 +394,7 @@ async function upgradeGoogleButton(btn){
  btn.before(slot);
  gid.renderButton(slot,{type:'standard',theme:'outline',size:'large',shape:'pill',text:'continue_with',logo_alignment:'center',locale:'en',width:Math.max(200,Math.min(400,width))});
  btn.hidden=true;
+ return true;
 }
 
 function loadScript(src,timeout=8000){

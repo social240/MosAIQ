@@ -374,10 +374,16 @@
 
     // Whether an external provider is switched on for this project. Reads the
     // public auth settings; if they cannot be read, lets Supabase decide.
+    //
+    // Given 2.5 seconds at most. This call sometimes fails or never answers,
+    // and Google's sign-in button used to wait on it: when it hung, the button
+    // never appeared and members were left with the redirect route, whose
+    // Google screen names the Supabase project instead of RavMizAI.
     async providerEnabled(name) {
       try {
         const res = await fetch(cfg.url.replace(/\/+$/, '') + '/auth/v1/settings', {
-          headers: { apikey: cfg.anonKey }
+          headers: { apikey: cfg.anonKey },
+          signal: AbortSignal.timeout(2500)
         });
         if (!res.ok) return true;
         const s = await res.json();
