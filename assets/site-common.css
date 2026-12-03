@@ -199,3 +199,20 @@ html.helpOpen,html.helpOpen body{overflow:hidden}
  .fbActions .btn{flex:1}
 }
 @media (prefers-reduced-motion:reduce){.helpBackdrop{animation:none}.feedbackBtn{transition:none}}
+
+/* ---- signed out when idle ------------------------------------------------ */
+/* The one-minute warning from setupIdleLogout() in assets/app.js. Above the
+   feedback dialog (1200), so it is never hidden behind it. */
+.idleWarn{position:fixed;left:50%;top:max(16px,env(safe-area-inset-top));transform:translateX(-50%);z-index:1300;box-sizing:border-box;display:flex;align-items:center;gap:16px;width:min(520px,calc(100vw - 24px));padding:14px 16px 14px 18px;background:#FFFFFF;border:1px solid var(--line,#CBD6EA);border-left:5px solid var(--gold-d,#D4A03A);border-radius:var(--r,16px);box-shadow:0 18px 50px rgba(12,33,71,.22);font-family:var(--sans,'Assistant','Segoe UI',Helvetica,sans-serif);color:var(--navy,#0C2147)}
+.idleWarn>div{flex:1;min-width:0}
+.idleWarn b{display:block;font-size:16px}
+.idleWarn p{margin:2px 0 0;font-size:14px;line-height:1.4;color:var(--muted,#3D4A66)}
+/* Read by screen readers instead of the ticking countdown, never shown. */
+.idleWarn .idleSr{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.idleWarn .idleSecs{font-weight:700;color:var(--navy,#0C2147);white-space:nowrap}
+/* Self-contained: index.html does not load styles.css, where .btn lives. */
+.idleWarn button{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:0;padding:0 18px;border:0;border-radius:999px;background:var(--navy,#0C2147);color:#FFFFFF;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.idleWarn button:hover{background:#163266}
+.idleWarn button:focus-visible{outline:3px solid var(--gold-d,#D4A03A);outline-offset:3px}
+@media (max-width:480px){.idleWarn{flex-direction:column;align-items:stretch;gap:10px}}
+@media print{.idleWarn{display:none!important}}

@@ -334,6 +334,7 @@
     async signOut() {
       await sb.auth.signOut();
       localStorage.removeItem('rm_user');
+      localStorage.removeItem('rm_last_active');
       return true;
     },
 
@@ -417,7 +418,10 @@
         id: s.user.id,
         email: s.user.email,
         firstName: names.first || 'Member',
-        lastName: names.last
+        lastName: names.last,
+        // Changes at every sign-in and not at a token refresh; the idle
+        // sign-out uses it to tell a new session from a continued one.
+        lastSignIn: s.user.last_sign_in_at || ''
       };
     },
 

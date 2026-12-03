@@ -211,3 +211,25 @@ Keys sent, all plain text: `email`, `name`, `first_name`, `last_name`,
 
 If GoHighLevel is down the member's feedback is still saved. The dashboard
 shows **Sent to GoHighLevel: Not yet** with the reason.
+
+---
+
+## Signing out when idle
+
+Added 4 December 2026. A signed-in account with no activity for 15 minutes
+is signed out, with a one-minute warning first ("Still there?" and a "Stay
+signed in" button). The login page then says why.
+
+- Activity is a tap, click, key press, scroll or mouse movement on any
+  RavMizAI tab. Tabs share one clock.
+- Closing the browser does not stop the clock: coming back after 15 minutes
+  signs the account out.
+- **An open call, or an open chat that is on screen, counts as activity.** The
+  conversation runs inside Delphi's frame, where our page cannot see taps,
+  typing or speech, so otherwise members would be signed out mid-call.
+- To change the 15 minutes, edit `IDLE_LIMIT_MS` in `assets/app.js`.
+
+This runs in the browser and protects an unattended device. It is not a
+server-side limit: someone who has copied a session token is not stopped by
+it. Supabase offers a server-side inactivity timeout (Authentication →
+Sessions) on its paid plans, which can be set alongside this.

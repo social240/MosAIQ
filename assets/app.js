@@ -1739,6 +1739,172 @@ function setupFeedback(){
  window.addEventListener('pageshow',e=>{ if(e.persisted)close(); });
 }
 
+/* ---------------------------------------------------------------------------
+   Sign out after 15 minutes without activity
+   ---------------------------------------------------------------------------
+   A signed-in account that nobody has touched for 15 minutes is signed out,
+   on whatever page it is, with a one-minute warning first.
+
+   "Activity" is a tap, click, key, scroll or mouse movement on any RavMizAI
+   tab. The time of the last one is kept in LocalStorage, so:
+     - every open tab shares it: working in one tab keeps the others in;
+     - it survives closing the browser: coming back after 15 minutes signs
+       the account out before any member page is shown.
+
+   One exception, and it is deliberate. The call and the chat run inside
+   Delphi's frame, and a page cannot see taps, typing or speech inside another
+   site's frame. A member on a 30-minute voice call touches nothing on our
+   page. So an open call counts as activity, and an open chat counts while its
+   tab is on screen (the same rule the usage check-in uses). Without this,
+   members would be signed out in the middle of a conversation.
+
+   The record carries the sign-in it belongs to, so a time left over from an
+   earlier session can never sign out someone who has just signed in.
+
+   This runs in the browser. It protects an unattended device; it is not a
+   server-side session limit (see ADMIN.md, "Signing out when idle").
+   --------------------------------------------------------------------------- */
+
+const IDLE_LIMIT_MS=15*60*1000;
+const IDLE_WARN_MS=60*1000;
+const IDLE_KEY='rm_last_active';
+const IDLE_MESSAGE='You were signed out after 15 minutes without activity. Please sign in again.';
+
+function idleRead(){
+ try{ const r=JSON.parse(localStorage.getItem(IDLE_KEY)||'null'); return r&&typeof r.at==='number'?r:null; }catch(e){ return null; }
+}
+function idleWrite(signin){
+ try{ localStorage.setItem(IDLE_KEY,JSON.stringify({at:Date.now(),signin:signin||''})); }catch(e){}
+}
+
+async function setupIdleLogout(){
+ let u=null;
+ try{ u=await RMAuth.currentUser(); }catch(e){ return; }
+ if(!u){ try{localStorage.removeItem(IDLE_KEY)}catch(e){} return; }
+ const signin=u.lastSignIn||'';
+
+ let done=false, timer=null, lastWrite=0, warn=null;
+
+ // The login page explains itself only when idleness was the reason. Following
+ // a sign-out made elsewhere (see check) must not claim "15 minutes".
+ const signOut=async idle=>{
+  if(done)return; done=true;
+  clearInterval(timer);
+  if(idle)try{ sessionStorage.setItem('rm_login_error',IDLE_MESSAGE); }catch(e){}
+  try{ localStorage.removeItem(IDLE_KEY); }catch(e){}
+  try{ await RMAuth.signOut(); }catch(e){}
+  location.href=SITE_ROOT+'login.html';
+ };
+
+ // A record from this sign-in that is already too old: signed out before
+ // anything else. Returning from Stripe (Checkout, or the billing portal) is
+ // activity in itself — the member was paying, not away.
+ const rec=idleRead();
+ let fromStripe=false;
+ try{ fromStripe=/(^|\.)stripe\.com$/.test(new URL(document.referrer).hostname); }catch(e){}
+ const backFromCheckout=fromStripe||new URLSearchParams(location.search).has('checkout');
+ // Only when the record is known to belong to this same sign-in: with no
+ // sign-in time to compare (should not happen, but if it did) a record left by
+ // an old session would sign out someone who had just signed in.
+ const sameSignIn=!!signin&&!!rec&&rec.signin===signin;
+ if(sameSignIn&&!backFromCheckout&&Date.now()-rec.at>=IDLE_LIMIT_MS){ await signOut(true); return; }
+ if(!sameSignIn||backFromCheckout)idleWrite(signin);
+ // Where LocalStorage cannot be used (some private modes) the time is kept in
+ // this page only. Without this, "no record" would read as "another tab
+ // signed out" and every page would sign the member out at once.
+ const stored=!!idleRead();
+ let mem={at:(idleRead()||{at:Date.now()}).at,signin};
+
+ const hideWarn=()=>{ if(warn){ warn.remove(); warn=null; } };
+ const showWarn=left=>{
+  const secs=Math.max(0,Math.ceil(left/1000));
+  if(!warn){
+   warn=document.createElement('div');
+   warn.id='idleWarn'; warn.className='idleWarn';
+   // role=alert so a screen reader says it once, when it appears. The ticking
+   // seconds are hidden from it (they would be read out every second); it
+   // gets the fixed wording instead.
+   warn.setAttribute('role','alert');
+   warn.innerHTML='<div><b id="idleWarnTitle">Still there?</b>'
+    +'<p aria-hidden="true">For your security you will be signed out in <span class="idleSecs"></span>.</p>'
+    +'<p class="idleSr">For your security you will be signed out in about a minute.</p></div>'
+    +'<button type="button">Stay signed in</button>';
+   warn.querySelector('button').addEventListener('click',()=>touch(true));
+   document.body.appendChild(warn);
+  }
+  warn.querySelector('.idleSecs').textContent=secs+' second'+(secs===1?'':'s');
+ };
+
+ // Writing on every mouse movement would hammer LocalStorage; once every five
+ // seconds is plenty against a 15-minute limit.
+ //
+ // Activity cannot rescue a session that has already run out. A laptop opened
+ // after an hour gets a mouse movement before the next check; without this
+ // test that movement would restart the clock and nobody would be signed out.
+ function touch(force){
+  if(done)return;
+  const now=Date.now();
+  if(!force&&now-lastWrite<5000)return;
+  const r=stored?idleRead():mem;
+  // (Not during a conversation: a phone that slept through part of a call has
+  // an old record too, and the call is the activity.)
+  if(!inConversation()&&r&&now-r.at>=IDLE_LIMIT_MS){ signOut(true); return; }
+  lastWrite=now;
+  mem={at:now,signin};
+  idleWrite(signin);
+  hideWarn();
+ }
+
+ // An open call, or an open chat on screen, is activity (see the note above).
+ const inConversation=()=>{
+  if(!window.RM_EMBED_SESSION)return false;
+  const wrap=$('[data-delphi]');
+  if(wrap&&wrap.getAttribute('data-delphi')==='chat')return document.visibilityState==='visible';
+  return true;
+ };
+
+ let asking=false;
+ const check=()=>{
+  if(done)return;
+  if(inConversation()){ touch(false); return; }
+  const r=stored?idleRead():mem;
+  if(!r){
+   // The record is gone. Usually the member pressed "Sign out", here or in
+   // another tab, so ask whether there is still a session before acting: if
+   // not, go to the login page without the "15 minutes" message, which would
+   // be untrue; if there is (storage was cleared some other way), carry on.
+   if(asking)return; asking=true;
+   RMAuth.currentUser().then(still=>{
+    asking=false;
+    if(done)return;
+    if(still)idleWrite(signin); else signOut(false);
+   },()=>{ asking=false; });
+   return;
+  }
+  const idle=Date.now()-r.at;
+  if(idle>=IDLE_LIMIT_MS){ signOut(true); return; }
+  if(idle>=IDLE_LIMIT_MS-IDLE_WARN_MS)showWarn(IDLE_LIMIT_MS-idle); else hideWarn();
+ };
+
+ ['pointerdown','keydown','wheel','touchstart'].forEach(t=>
+  window.addEventListener(t,()=>touch(false),{passive:true,capture:true}));
+ window.addEventListener('scroll',()=>touch(false),{passive:true,capture:true});
+ // Browsers send a mousemove with unchanged coordinates when something moves
+ // under a still pointer — the warning appearing, for one. Only a pointer
+ // that really moved counts, or the warning would dismiss itself.
+ let mx=null, my=null;
+ window.addEventListener('mousemove',e=>{
+  if(e.screenX===mx&&e.screenY===my)return;
+  const first=mx===null; mx=e.screenX; my=e.screenY;
+  if(!first)touch(false);
+ },{passive:true,capture:true});
+ // Coming back to the tab (or the laptop waking up) checks first. It is not
+ // counted as activity, or a lid opened after an hour would reset the clock.
+ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')check(); });
+ window.addEventListener('pageshow',check);
+ timer=setInterval(check,1000);
+}
+
 document.addEventListener('DOMContentLoaded',()=>{
  navInit();setupPrefs();setupDeleteAccount();setupPasswordToggles();
  setupCookieBanner();
@@ -1754,5 +1920,6 @@ document.addEventListener('DOMContentLoaded',()=>{
  }
  setupAdmin();
  setupFeedback();
+ setupIdleLogout();
  setupForgot();setupReset();setupLogin();setupGoogle();setupSignup('#signupForm');setupVerify();setupTrialHandoff();setupTrial();setupPayment();appInit();publicNavInit();
 });
