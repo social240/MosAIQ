@@ -216,3 +216,8 @@ html.helpOpen,html.helpOpen body{overflow:hidden}
 .idleWarn button:focus-visible{outline:3px solid var(--gold-d,#D4A03A);outline-offset:3px}
 @media (max-width:480px){.idleWarn{flex-direction:column;align-items:stretch;gap:10px}}
 @media print{.idleWarn{display:none!important}}
+
+/* ---- landing page, signed in ------------------------------------------------ */
+/* Hidden for the moment it takes to confirm the session and send the member to
+   their home page (assets/signed-in-check.js, setupSignedInRedirect in app.js). */
+html.rmMaybeSignedIn body{visibility:hidden}

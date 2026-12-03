@@ -1905,7 +1905,27 @@ async function setupIdleLogout(){
  timer=setInterval(check,1000);
 }
 
+// The landing page, opened by someone who is signed in: take them to their
+// member home instead. assets/signed-in-check.js (index.html only) has hidden
+// the page if this browser holds a session; this confirms it with Supabase.
+async function setupSignedInRedirect(){
+ const root=document.documentElement;
+ if(!root.classList.contains('rmMaybeSignedIn'))return;
+ const show=()=>root.classList.remove('rmMaybeSignedIn');
+ if(typeof RMAuth==='undefined'){show();return}
+ let u=null;
+ try{ u=await RMAuth.currentUser(); }catch(e){}
+ if(!u){show();return}
+ // Away longer than the idle limit: no longer signed in in any useful sense.
+ // setupIdleLogout handles that, so do not send them to a page that would
+ // only sign them out again.
+ const rec=idleRead();
+ if(rec&&u.lastSignIn&&rec.signin===u.lastSignIn&&Date.now()-rec.at>=IDLE_LIMIT_MS){show();return}
+ location.replace(new URL('app/home.html',SITE_ROOT).href);
+}
+
 document.addEventListener('DOMContentLoaded',()=>{
+ setupSignedInRedirect();
  navInit();setupPrefs();setupDeleteAccount();setupPasswordToggles();
  setupCookieBanner();
  setupAgreeGate();

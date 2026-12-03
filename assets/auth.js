@@ -331,8 +331,20 @@
       return true;
     },
 
+    // Supabase is asked to end the session, but a sign-out must never hang on
+    // it: that call has been seen to stall, and while it waits the device stays
+    // signed in (the 15-minute sign-out would sit there doing nothing). After
+    // four seconds the session is forgotten here regardless. If the server
+    // never heard, its copy simply expires; this device no longer holds it.
     async signOut() {
-      await sb.auth.signOut();
+      try {
+        await Promise.race([sb.auth.signOut(), new Promise(r => setTimeout(r, 4000))]);
+      } catch (e) { /* forgotten below either way */ }
+      try {
+        for (const k of Object.keys(localStorage)) {
+          if (/^sb-[a-z0-9]+-auth-token/.test(k)) localStorage.removeItem(k);
+        }
+      } catch (e) {}
       localStorage.removeItem('rm_user');
       localStorage.removeItem('rm_last_active');
       return true;
