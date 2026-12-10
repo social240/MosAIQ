@@ -5,6 +5,9 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/assets/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- The phone hero's still (assets/home-media.js sets it as the video poster), fetched
+     early so phones show it before the script and video load. -->
+<link rel="preload" as="image" href="assets/portrait-poster.jpg" media="(max-width:900px)" fetchpriority="high">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RavMizAI">
 <meta property="og:title" content="RavMizAI — Torah. Truth. Clarity.">

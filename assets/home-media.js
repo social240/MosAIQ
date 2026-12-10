@@ -13,7 +13,7 @@
   var narrow=function(){ return !!(mq&&mq.matches); };
   // A still of the opening frame, matched to the cut, so there is a picture
   // while the video loads -- and when it never plays at all.
-  var poster=function(){ v.poster=narrow()?'assets/hero-poster-portrait.jpg':'assets/hero-poster.jpg'; };
+  var poster=function(){ v.poster=narrow()?'assets/portrait-poster.jpg':'assets/hero-poster.jpg'; };
   poster();
   // Reduced motion, Data Saver or a 2G connection: keep the still, no video.
   var net=navigator.connection||{};
